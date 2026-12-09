@@ -1,0 +1,19 @@
+{
+  "id": "./BALEDI_GESTION_SCOLAIRE-7.html",
+  "name": "BALEDI GESTION SCOLAIRE",
+  "short_name": "BALEDI École",
+  "description": "Gestion quotidienne de l'établissement scolaire : élèves, paiements, reçus, rapports et suivi.",
+  "lang": "fr",
+  "start_url": "./BALEDI_GESTION_SCOLAIRE-7.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "theme_color": "#0891b2",
+  "background_color": "#f5f7fb",
+  "icons": [
+    { "src": "icons/baledi-ecole-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/baledi-ecole-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/baledi-ecole-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
+    { "src": "icons/baledi-ecole-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
