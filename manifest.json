@@ -5,7 +5,7 @@
   "description": "Gestion quotidienne de l'établissement scolaire : élèves, paiements, reçus, rapports et suivi.",
   "lang": "fr",
   "start_url": "./BALEDI_GESTION_SCOLAIRE-7.html",
-  "scope": "./",
+  "scope": "./BALEDI_GESTION_SCOLAIRE-7.html",
   "display": "standalone",
   "orientation": "any",
   "theme_color": "#0891b2",

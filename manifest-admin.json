@@ -5,7 +5,7 @@
   "description": "Administration centrale BALEDI : établissements, licences, paiements, abonnements, essais gratuits, assistance, rapports et paramètres.",
   "lang": "fr",
   "start_url": "./index.html",
-  "scope": "./",
+  "scope": "./index.html",
   "display": "standalone",
   "orientation": "any",
   "theme_color": "#2563eb",
