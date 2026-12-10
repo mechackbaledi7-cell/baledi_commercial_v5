@@ -4279,50 +4279,5 @@ window.BALEDI_BOOTSTRAP_PROMISE = (async function bootstrap(){
     navigator.serviceWorker.register('./sw.js').then(function(){console.log('SW OK');}).catch(function(e){console.warn('SW KO', e);});
   }
 </script>
-<script>
-/* Bouton « Installer l’application » (page de connexion uniquement). Ajout PWA : ne touche à aucune fonction existante.
-   Toujours visible hors application installée ; installation directe si le navigateur l’autorise, sinon courte aide. */
-(function(){
-  var evt=null, btn=null, aide=null;
-  function dejaInstallee(){
-    try{ return window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone===true; }catch(e){ return false; }
-  }
-  function messageAide(){
-    var ua=navigator.userAgent||'';
-    if(/iPhone|iPad|iPod/i.test(ua)) return 'Dans Safari, appuyez sur « Partager », puis sur « Sur l’écran d’accueil ».';
-    return 'Dans le menu ⋮ de votre navigateur, appuyez sur « Installer l’application » (ou « Ajouter à l’écran d’accueil »).';
-  }
-  function masquer(){ if(btn) btn.style.display='none'; if(aide) aide.style.display='none'; }
-  function creer(){
-    var card=document.querySelector('#loginOverlay .login-card');
-    if(!card || btn) return;
-    btn=document.createElement('button');
-    btn.type='button'; btn.id='btnInstallerApp';
-    btn.textContent='📲 Installer l’application';
-    btn.style.cssText='display:block;width:100%;margin-top:14px;padding:12px;border-radius:12px;border:1px solid #0891b2;background:#ecfeff;color:#0e7490;font-weight:700;font-size:14px;cursor:pointer;';
-    aide=document.createElement('div'); aide.id='btnInstallerAide';
-    aide.style.cssText='display:none;margin-top:8px;font-size:12px;line-height:1.4;color:#475569;text-align:center;';
-    btn.addEventListener('click',function(){
-      if(evt){
-        try{
-          var e=evt; evt=null;
-          e.prompt();
-          e.userChoice.then(function(c){ if(c && c.outcome==='accepted') masquer(); else { aide.textContent=messageAide(); aide.style.display='block'; } }).catch(function(){});
-        }catch(err){ aide.textContent=messageAide(); aide.style.display='block'; }
-      } else {
-        aide.textContent=messageAide(); aide.style.display='block';
-      }
-    });
-    card.appendChild(btn); card.appendChild(aide);
-  }
-  if(!dejaInstallee()) creer();
-  window.addEventListener('beforeinstallprompt',function(e){
-    e.preventDefault();
-    if(dejaInstallee()) return;
-    evt=e; creer();
-  });
-  window.addEventListener('appinstalled',function(){ evt=null; masquer(); });
-})();
-</script>
 </body>
 </html>
