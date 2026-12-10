@@ -4,7 +4,7 @@
   "short_name": "BALEDI Admin",
   "description": "Administration centrale BALEDI : établissements, licences, paiements, abonnements, essais gratuits, assistance, rapports et paramètres.",
   "lang": "fr",
-  "start_url": "./index.html",
+  "start_url": "./index.html?app=admin",
   "scope": "./index.html",
   "display": "standalone",
   "orientation": "any",
