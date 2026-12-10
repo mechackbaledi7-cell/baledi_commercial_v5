@@ -4279,5 +4279,41 @@ window.BALEDI_BOOTSTRAP_PROMISE = (async function bootstrap(){
     navigator.serviceWorker.register('./sw.js').then(function(){console.log('SW OK');}).catch(function(e){console.warn('SW KO', e);});
   }
 </script>
+<script>
+/* Bouton « Installer l’application » (page de connexion uniquement). Ajout PWA : ne touche à aucune fonction existante. */
+(function(){
+  var evt=null, btn=null;
+  function dejaInstallee(){
+    try{ return window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone===true; }catch(e){ return false; }
+  }
+  function creerBouton(){
+    if(btn) return btn;
+    var card=document.querySelector('#loginOverlay .login-card');
+    if(!card) return null;
+    btn=document.createElement('button');
+    btn.type='button'; btn.id='btnInstallerApp';
+    btn.textContent='📲 Installer l’application';
+    btn.style.cssText='display:none;width:100%;margin-top:14px;padding:12px;border-radius:12px;border:1px solid #0891b2;background:#ecfeff;color:#0e7490;font-weight:700;font-size:14px;cursor:pointer;';
+    btn.addEventListener('click',function(){
+      if(!evt) return;
+      try{
+        evt.prompt();
+        evt.userChoice.then(function(){ evt=null; btn.style.display='none'; }).catch(function(){});
+      }catch(e){ console.warn('Installation impossible', e); }
+    });
+    card.appendChild(btn);
+    return btn;
+  }
+  window.addEventListener('beforeinstallprompt',function(e){
+    e.preventDefault();
+    if(dejaInstallee()) return;
+    evt=e;
+    var b=creerBouton(); if(b) b.style.display='block';
+  });
+  window.addEventListener('appinstalled',function(){
+    evt=null; if(btn) btn.style.display='none';
+  });
+})();
+</script>
 </body>
 </html>
