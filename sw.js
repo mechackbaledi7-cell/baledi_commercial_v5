@@ -3,13 +3,12 @@
    - N'intercepte JAMAIS Firebase (base de données, authentification) ni aucune requête autre que GET.
    - Les données des établissements ne sont jamais stockées dans ce cache.
    Pour forcer une mise à jour du cache chez tous les utilisateurs : changer VERSION. */
-const VERSION = 'v1';
+const VERSION = 'v2';
 const CACHE = 'baledi-static-' + VERSION;
 
 const PRECACHE = [
   './icons/baledi-admin-192.png', './icons/baledi-admin-512.png',
   './icons/baledi-ecole-192.png', './icons/baledi-ecole-512.png',
-  './manifest-admin.json', './manifest.json',
   './index.html', './BALEDI_GESTION_SCOLAIRE-7.html'
 ];
 
@@ -91,6 +90,7 @@ self.addEventListener('fetch', (event) => {
 
   if (url.origin === self.location.origin) {
     if (url.pathname.endsWith('/sw.js')) return;
+    if (url.pathname.endsWith('.json')) return;              // manifests : toujours la version en ligne, jamais une copie ancienne
     if (req.mode === 'navigate' || req.destination === 'document') {
       event.respondWith(networkFirst(req, 4000));
     } else {
