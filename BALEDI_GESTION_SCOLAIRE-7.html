@@ -4279,5 +4279,146 @@ window.BALEDI_BOOTSTRAP_PROMISE = (async function bootstrap(){
     navigator.serviceWorker.register('./sw.js').then(function(){console.log('SW OK');}).catch(function(e){console.warn('SW KO', e);});
   }
 </script>
+<script>
+/* BALEDI : nouveaux modules (Horaires, Discipline, Bibliothèque, Stock). Ajout séparé : n'écrase aucune fonction existante.
+   Données rangées dans DB.settings.modules (conservées par normalizeDB, synchronisées avec le reste de la base). */
+(function(){
+  var JOURS=["Lundi","Mardi","Mercredi","Jeudi","Vendredi","Samedi"];
+  var today=function(){ return new Date().toISOString().slice(0,10); };
+  var nomEleve=function(s){ return [s.nom,s.postnom,s.prenom].filter(Boolean).join(" "); };
+  var fmtD=function(d){ return d && /^\d{4}-\d\d-\d\d$/.test(d) ? d.split("-").reverse().join("/") : (d||""); };
+  var MODS=[
+    {id:"modHoraires",key:"horaires",icon:"🕒",title:"Horaires des classes",desc:"Emploi du temps de chaque classe.",view:"students_view",edit:"students_edit",
+     fields:[{k:"classe",l:"Classe *",t:"classe",req:1},{k:"jour",l:"Jour *",t:"sel",o:JOURS,req:1},{k:"debut",l:"Début",t:"time"},{k:"fin",l:"Fin",t:"time"},{k:"matiere",l:"Matière *",t:"text",req:1},{k:"enseignant",l:"Enseignant",t:"text"}],
+     cols:["classe","jour","debut","fin","matiere","enseignant"],
+     sort:function(a,b){ return (a.classe||"").localeCompare(b.classe||"")||JOURS.indexOf(a.jour)-JOURS.indexOf(b.jour)||(a.debut||"").localeCompare(b.debut||""); }},
+    {id:"modDiscipline",key:"discipline",icon:"⚖️",title:"Discipline",desc:"Incidents et sanctions des élèves.",view:"presence_view",edit:"presence_mark",
+     fields:[{k:"date",l:"Date *",t:"date",req:1,def:today},{k:"eleve",l:"Élève *",t:"eleve",req:1},{k:"type",l:"Type d'incident *",t:"sel",o:["Retard","Absence injustifiée","Bagarre","Insolence","Tricherie","Autre"],req:1},{k:"sanction",l:"Sanction",t:"sel",o:["Avertissement","Retenue","Convocation des parents","Exclusion temporaire","Aucune"]},{k:"note",l:"Détails",t:"area"}],
+     cols:["date","eleve","type","sanction","note"],
+     sort:function(a,b){ return (b.date||"").localeCompare(a.date||""); }},
+    {id:"modBibliotheque",key:"prets",icon:"📚",title:"Bibliothèque",desc:"Prêts de livres aux élèves et retards.",view:"students_view",edit:"students_edit",
+     fields:[{k:"livre",l:"Livre *",t:"text",req:1},{k:"eleve",l:"Élève *",t:"eleve",req:1},{k:"pret",l:"Date du prêt",t:"date",def:today},{k:"retourPrevu",l:"Retour prévu",t:"date"},{k:"rendu",l:"Rendu ?",t:"sel",o:["Non","Oui"]}],
+     cols:["livre","eleve","pret","retourPrevu","rendu"],
+     flag:function(r){ return r.rendu!=="Oui" && r.retourPrevu && r.retourPrevu<today() ? '<span class="badge danger">En retard</span>' : (r.rendu==="Oui"?'<span class="badge ok">Rendu</span>':'<span class="badge info">En cours</span>'); },
+     sort:function(a,b){ return (b.pret||"").localeCompare(a.pret||""); }},
+    {id:"modStock",key:"stock",icon:"📦",title:"Stock et inventaire",desc:"Matériel de l'école et alertes de stock bas.",view:"finance_view",edit:"expenses_create",
+     fields:[{k:"article",l:"Article *",t:"text",req:1},{k:"categorie",l:"Catégorie",t:"sel",o:["Fournitures","Matériel","Mobilier","Informatique","Autre"]},{k:"quantite",l:"Quantité *",t:"num",req:1},{k:"seuil",l:"Seuil d'alerte",t:"num"}],
+     cols:["article","categorie","quantite","seuil"],
+     flag:function(r){ return Number(r.quantite)<=Number(r.seuil||0) ? '<span class="badge danger">Stock bas</span>' : '<span class="badge ok">OK</span>'; },
+     sort:function(a,b){ return (a.article||"").localeCompare(b.article||""); }}
+  ];
+  MODS[0].lib=function(r){ return (r.classe||"")+" "+(r.jour||"")+" "+(r.matiere||""); };
+  MODS[1].lib=function(r){ return disp(MODS[1],r,"eleve")+" - "+(r.type||""); };
+  MODS[2].lib=function(r){ return (r.livre||"")+" ("+disp(MODS[2],r,"eleve")+")"; };
+  MODS[3].lib=function(r){ return r.article||""; };
+  MODS[0].valide=function(r,arr){
+    if(r.debut&&r.fin&&r.fin<=r.debut) return "L\u2019heure de fin doit être après l\u2019heure de début.";
+    if(r.debut&&r.fin){ var c=arr.filter(function(x){ return x.id!==r.id&&x.classe===r.classe&&x.jour===r.jour&&x.debut&&x.fin&&r.debut<x.fin&&x.debut<r.fin; })[0];
+      if(c) return "Ce créneau chevauche « "+c.matiere+" » ("+c.debut+" à "+c.fin+") pour cette classe."; }
+    return "";
+  };
+  MODS[2].valide=function(r){ return (r.pret&&r.retourPrevu&&r.retourPrevu<r.pret) ? "Le retour prévu ne peut pas être avant la date du prêt." : ""; };
+  MODS[3].valide=function(r){
+    if(!(Number(r.quantite)>=0)) return "La quantité doit être un nombre positif ou zéro.";
+    if(r.seuil!==""&&!(Number(r.seuil)>=0)) return "Le seuil d\u2019alerte doit être un nombre positif ou zéro.";
+    return "";
+  };
+  var Q={};
+  var st=document.createElement("style"); st.textContent=".nav-item.mod-cache{height:0!important;min-height:0!important;padding:0!important;margin:0!important;border:0!important;overflow:hidden;opacity:0;pointer-events:none}"; document.head.appendChild(st);
+  function M(k){ var s=DB.settings; if(!s.modules||typeof s.modules!=="object") s.modules={}; if(!Array.isArray(s.modules[k])) s.modules[k]=[]; return s.modules[k]; }
+  function lab(m,k){ for(var i=0;i<m.fields.length;i++) if(m.fields[i].k===k) return m.fields[i].l.replace(" *",""); return k; }
+  function disp(m,r,k){
+    var f=m.fields.filter(function(x){return x.k===k})[0]||{};
+    if(f.t==="eleve"){ var s=DB.students.find(function(x){return String(x.id)===String(r[k]);}); return s?nomEleve(s):(r[k+"Nom"]||"—"); }
+    if(f.t==="date") return fmtD(r[k]);
+    return r[k]==null?"":r[k];
+  }
+  function body(m){
+    var el=document.getElementById(m.id+"Body"); if(!el) return;
+    var q=(Q[m.id]||"").toLowerCase(), canE=can(m.edit);
+    var rows=M(m.key).slice().sort(m.sort).filter(function(r){ return !q || m.cols.map(function(c){return String(disp(m,r,c))}).join(" ").toLowerCase().indexOf(q)>=0; });
+    if(!rows.length){ el.innerHTML='<p style="padding:14px;color:#64748b">Aucun enregistrement.</p>'; return; }
+    var th="padding:8px 10px;text-align:left;border-bottom:2px solid #e2e8f0;white-space:nowrap;font-size:12px;color:#475569", td="padding:8px 10px;border-bottom:1px solid #e2e8f0;vertical-align:top";
+    el.innerHTML='<table style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr>'+
+      m.cols.map(function(c){return '<th style="'+th+'">'+esc(lab(m,c))+'</th>'}).join("")+(m.flag?'<th style="'+th+'">État</th>':"")+(canE?'<th style="'+th+'"></th>':"")+'</tr></thead><tbody>'+
+      rows.map(function(r){ return '<tr>'+m.cols.map(function(c){return '<td style="'+td+'">'+esc(disp(m,r,c))+'</td>'}).join("")+(m.flag?'<td style="'+td+'">'+m.flag(r)+'</td>':"")+
+        (canE?'<td style="'+td+';white-space:nowrap"><button class="btn light" data-act="edit" data-id="'+escAttr(r.id)+'">✏️</button> <button class="btn light" data-act="del" data-id="'+escAttr(r.id)+'">🗑️</button></td>':"")+'</tr>'; }).join("")+'</tbody></table>';
+  }
+  function rendre(m){
+    var sec=document.getElementById(m.id); if(!sec) return;
+    if(!can(m.view)){ sec.innerHTML='<div class="panel" style="padding:18px">🔒 Accès non autorisé.</div>'; return; }
+    sec.innerHTML='<div class="page-head"><div><h1>'+m.icon+' '+esc(m.title)+'</h1><p>'+esc(m.desc)+'</p></div><div class="actions"><button class="btn light" data-act="back">← Classes</button> '+(can(m.edit)?'<button class="btn" data-act="add">＋ Ajouter</button>':'')+'</div></div>'+
+      '<div class="panel"><input data-q="1" placeholder="Rechercher…" value="'+escAttr(Q[m.id]||"")+'" style="width:100%;margin-bottom:10px"><div id="'+m.id+'Body" style="overflow-x:auto"></div></div>';
+    body(m);
+  }
+  function formulaire(m,id){
+    if(!requirePerm(m.edit)) return;
+    var r=id?(M(m.key).find(function(x){return x.id===id})||{}):{};
+    var eleves=DB.students.slice().sort(function(a,b){return nomEleve(a).localeCompare(nomEleve(b))});
+    var classes=[]; DB.students.forEach(function(s){ if(s.classe && classes.indexOf(s.classe)<0) classes.push(s.classe); });
+    var html='<form id="modForm"><div class="form-grid">'+m.fields.map(function(f){
+      var v=r[f.k]!=null?r[f.k]:(f.def&&!id?f.def():""), n='name="'+f.k+'"'+(f.req?' required':''), inp;
+      if(f.t==="sel") inp='<select '+n+'>'+f.o.map(function(o){return '<option '+(o===v?'selected':'')+'>'+esc(o)+'</option>'}).join("")+'</select>';
+      else if(f.t==="eleve") inp='<select '+n+'><option value="">— Choisir —</option>'+eleves.map(function(s){return '<option value="'+escAttr(s.id)+'" '+(String(s.id)===String(v)?'selected':'')+'>'+esc(nomEleve(s)+(s.classe?' — '+s.classe:''))+'</option>'}).join("")+'</select>';
+      else if(f.t==="area") inp='<textarea '+n+' rows="3">'+esc(v)+'</textarea>';
+      else if(f.t==="classe") inp='<input '+n+' list="modClasses" value="'+escAttr(v)+'"><datalist id="modClasses">'+classes.map(function(c){return '<option value="'+escAttr(c)+'">'}).join("")+'</datalist>';
+      else inp='<input '+n+' type="'+(f.t==="num"?'number" min="0':(f.t||"text"))+'" value="'+escAttr(v)+'">';
+      return '<div class="field"><label>'+esc(f.l)+'</label>'+inp+'</div>';
+    }).join("")+'</div><div style="margin-top:14px;display:flex;gap:8px;justify-content:flex-end"><button type="button" class="btn light" id="modCancel">Annuler</button><button class="btn" type="submit">Enregistrer</button></div></form>';
+    openModal((id?"✏️ Modifier : ":"＋ Ajouter : ")+m.title, html);
+    document.getElementById("modCancel").onclick=closeModal;
+    document.getElementById("modForm").onsubmit=function(e){
+      e.preventDefault();
+      var fd=new FormData(e.target), arr=M(m.key), tmp=id?Object.assign({},r):{id:"m"+Date.now().toString(36)+Math.random().toString(36).slice(2,6)};
+      m.fields.forEach(function(f){ var v=(fd.get(f.k)||"").toString().trim(); tmp[f.k]=v;
+        if(f.t==="eleve"){ var s=DB.students.find(function(x){return String(x.id)===v}); tmp[f.k+"Nom"]=s?nomEleve(s):""; } });
+      var err=m.valide?m.valide(tmp,arr):"";
+      if(err){ toast("⚠️ "+err,true); return; }
+      var bt=e.target.querySelector("button[type=submit]"); if(bt) bt.disabled=true;
+      if(id){ Object.assign(r,tmp); } else { arr.push(tmp); }
+      try{ audit((id?"Modif ":"Ajout ")+m.title+" : "+m.lib(tmp)); }catch(x){}
+      closeModal(); save(); toast("✅ Enregistré");
+    };
+  }
+  function ajouterAuMenu(){
+    var ref=document.querySelector('.nav-item[data-page="calendrier"]'), sec0=document.getElementById("calendrier");
+    if(!ref||!sec0) return;
+    MODS.forEach(function(m){
+      if(document.getElementById(m.id)) return;
+      var b=document.createElement("button"); b.className="nav-item mod-cache"; b.setAttribute("data-page",m.id); b.setAttribute("data-title",m.title);
+      b.innerHTML='<span class="nav-icon">'+m.icon+'</span>'+m.title; b.onclick=function(){ showPage(m.id); };
+      ref.parentNode.insertBefore(b,ref.nextSibling); ref=b;
+      var s=document.createElement("section"); s.id=m.id; s.className="page";
+      s.addEventListener("click",function(e){ var t=e.target.closest("[data-act]"); if(!t) return; var a=t.getAttribute("data-act"), id=t.getAttribute("data-id");
+        if(a==="back"){ showPage("classes"); return; }
+        if(a==="add") formulaire(m); else if(a==="edit") formulaire(m,id);
+        else if(a==="del"){ if(!requirePerm(m.edit)) return; var arr=M(m.key), i=arr.findIndex(function(x){return x.id===id}); if(i<0) return; var lib=m.lib(arr[i]); if(!confirm("Supprimer « "+lib.trim()+" » ?")) return; arr.splice(i,1); try{ audit("Suppression "+m.title+" : "+lib); }catch(x){} save(); toast("🗑️ Supprimé"); } });
+      s.addEventListener("input",function(e){ if(e.target.getAttribute("data-q")){ Q[m.id]=e.target.value; body(m); } });
+      sec0.parentNode.appendChild(s);
+    });
+  }
+  function acces(){ MODS.forEach(function(m){ var b=document.querySelector('.nav-item[data-page="'+m.id+'"]'); if(b) b.style.display=can(m.view)?"":"none"; }); }
+  function panneauClasses(){
+    var sec=document.getElementById("classes"); if(!sec) return;
+    var old=document.getElementById("modsClasses"); if(old) old.remove();
+    var ok=MODS.filter(function(m){ return can(m.view); }); if(!ok.length) return;
+    var d=document.createElement("div"); d.id="modsClasses"; d.className="panel"; d.style.marginTop="14px";
+    d.innerHTML='<h3 style="margin:0 0 4px">🧰 Outils de l\u2019établissement</h3><p style="margin:0 0 12px;color:#64748b;font-size:13px">Horaires, discipline, bibliothèque et stock.</p><div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"></div>';
+    ok.forEach(function(m){ var b=document.createElement("button"); b.type="button"; b.className="btn light"; b.textContent=m.icon+" "+m.title; b.style.cssText="padding:14px 8px;text-align:center"; b.onclick=function(){ showPage(m.id); }; d.lastChild.appendChild(b); });
+    var tete=sec.querySelector(".page-head"); d.style.marginTop="0"; d.style.marginBottom="14px";
+    if(tete && tete.parentNode===sec) sec.insertBefore(d,tete.nextSibling); else sec.insertBefore(d,sec.firstChild);
+  }
+  ajouterAuMenu();
+  var original=window.renderPage;
+  window.renderPage=function(id){
+    try{ acces(); }catch(e){}
+    var m=MODS.filter(function(x){return x.id===id})[0];
+    if(m){ try{ rendre(m); }catch(e){ console.error(e); toast("Erreur d'affichage du module",true); } return; }
+    var res=original.apply(this,arguments);
+    if(id==="classes"){ try{ panneauClasses(); }catch(e){ console.error(e); } }
+    return res;
+  };
+})();
+</script>
 </body>
 </html>
