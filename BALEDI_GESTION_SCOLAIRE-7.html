@@ -4380,6 +4380,8 @@ window.BALEDI_BOOTSTRAP_PROMISE = (async function bootstrap(){
       }
       return "";
     }});
+  MODS.push({id:"modRelances",key:"relances",icon:"📲",title:"Relances des débiteurs",desc:"Message de rappel prêt à envoyer par WhatsApp.",view:"debtors_view",edit:"debtors_view",
+    fields:[],cols:[],sort:function(){ return 0; },lib:function(r){ return r.mois||""; }});
   var Q={};
   var st=document.createElement("style"); st.textContent=".nav-item.mod-cache{height:0!important;min-height:0!important;padding:0!important;margin:0!important;border:0!important;overflow:hidden;opacity:0;pointer-events:none}"; document.head.appendChild(st);
   function M(k){ var s=DB.settings; if(!s.modules||typeof s.modules!=="object") s.modules={}; if(!Array.isArray(s.modules[k])) s.modules[k]=[]; return s.modules[k]; }
@@ -4414,6 +4416,114 @@ window.BALEDI_BOOTSTRAP_PROMISE = (async function bootstrap(){
         var it=rows.filter(function(r){return r.jour===j}).sort(function(a,b){return (a.debut||"").localeCompare(b.debut||"")});
         return '<td style="'+TD+';border-left:1px solid #e2e8f0">'+(it.length?it.map(function(r){
           return '<div style="margin-bottom:8px"><b>'+esc((r.debut||"?")+(r.fin?" – "+r.fin:""))+'</b><br>'+esc(r.matiere)+(r.enseignant?'<br><span style="color:#64748b">'+esc(r.enseignant)+'</span>':"")+'</div>'; }).join(""):'<span style="color:#cbd5e1">—</span>')+'</td>'; }).join("")+'</tr></tbody></table>';
+  }
+  function INDIC(){ var r=DB.settings&&DB.settings.modules&&DB.settings.modules.reglages; return (r&&r.indicatif)||"243"; }
+  function numWa(t){
+    var raw=String(t||"").trim(), d=raw.replace(/\D/g,""), ind=INDIC(); if(!d) return "";
+    if(raw.charAt(0)==="+"){}
+    else if(d.indexOf("00")===0) d=d.slice(2);
+    else if(d.charAt(0)==="0") d=ind+d.slice(1);
+    else if(!(d.indexOf(ind)===0 && d.length>=ind.length+8)) d=ind+d;
+    return (d.length>=10&&d.length<=15)?d:"";
+  }
+  function enRelances(m){ return m.id==="modRelances"; }
+  function relCfg(){ var mois=Q.rel_mois||currentSchoolMonth(); return {mois:mois,section:Q.rel_section||"",type:Q.rel_type||"month",modele:Q.rel_modele||MESSAGE_TEMPLATES[0].id}; }
+  function msgRelance(tid,x,mois){
+    var t=MESSAGE_TEMPLATES.filter(function(y){ return y.id===tid; })[0]; if(!t) return "";
+    var fee=getFee(x.section,x.classe,x.option);
+    return t.text.replace(/{ELEVE}/g,nameOf(x)).replace(/{CLASSE}/g,x.section+" "+classeDisplay(x)).replace(/{MOIS}/g,mois).replace(/{MONTANT}/g,money(fee.minerval)).replace(/{DEVISE}/g,fee.currency).replace(/{ECOLE}/g,DB.settings.school||"").replace(/{ANNEE}/g,DB.settings.year||"");
+  }
+  function relancesListe(){
+    var c=relCfg(), out=[];
+    DB.students.forEach(function(x){
+      if(c.section && x.section!==c.section) return;
+      var prog=minervalProgress(x), reason="";
+      if(c.type==="month"){ if(!isMinervalPaid(x.id,c.mois)) reason="Non payé "+c.mois; }
+      else if(c.type==="multi"){ if((MONTHS.length-prog.paid)>=2) reason=(MONTHS.length-prog.paid)+" mois de retard"; }
+      else if(c.type==="never"){ if(prog.paid===0) reason="Jamais payé"; }
+      if(!reason) return;
+      var num=numWa(x.tel), msg=msgRelance(c.modele,x,c.mois);
+      var rel=M("relances").filter(function(r){ return r.id===String(x.id)+"|"+c.mois; })[0];
+      out.push({s:x,reason:reason,num:num,msg:msg,rel:rel,mois:c.mois});
+    });
+    return out;
+  }
+  function relancesHtml(impr){
+    var c=relCfg(), Lr=relancesListe(), ok=Lr.filter(function(x){ return x.num; }).length, deja=Lr.filter(function(x){ return x.rel; }).length;
+    var tete='<p style="margin:0 0 8px;font-size:13px;color:#475569"><b>'+Lr.length+'</b> débiteur(s) · avec numéro utilisable : <b>'+ok+'</b> · WhatsApp déjà ouvert : <b>'+deja+'</b> · Indicatif : <b>+'+esc(INDIC())+'</b>'+((!impr&&can("settings_edit"))?' <button class="btn light" style="padding:2px 8px" data-act="indicatif">Modifier</button>':'')+'</p>';
+    if(!Lr.length) return tete+'<p style="padding:14px;color:#64748b">Aucun débiteur 🎉</p>';
+    var apercu=impr?'':'<div style="background:#f1f5f9;border-radius:10px;padding:10px;margin-bottom:10px;font-size:13px"><b>Aperçu du message</b> (pour '+esc(nameOf(Lr[0].s))+') :<br>'+esc(Lr[0].msg)+'</div>';
+    var tb='<table style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr><th style="'+TH+'">Élève</th><th style="'+TH+'">Classe</th><th style="'+TH+'">Téléphone</th><th style="'+TH+'">Statut</th><th style="'+TH+'">'+(impr?'WhatsApp':'')+'</th></tr></thead><tbody>'+
+      Lr.map(function(x){
+        var dt=x.rel?fmtD(x.rel.date).slice(0,5):"";
+        var act=impr?(x.rel?'ouvert le '+esc(fmtD(x.rel.date)):''):(x.num?'<a class="btn" style="text-decoration:none;padding:6px 10px;white-space:nowrap" href="https://wa.me/'+x.num+'?text='+encodeURIComponent(x.msg)+'" target="_blank" rel="noopener" data-wa="'+escAttr(String(x.s.id))+'" data-mois="'+escAttr(x.mois)+'">💬 WhatsApp</a>'+(x.rel?'<div style="font-size:11px;color:#16a34a;margin-top:3px">WhatsApp ouvert le '+esc(dt)+'</div>':''):'<span style="color:#b91c1c;font-size:12px">Numéro à corriger</span>');
+        return '<tr><td style="'+TD+'"><b>'+esc(nameOf(x.s))+'</b></td><td style="'+TD+'">'+esc(x.s.section+" "+classeDisplay(x.s))+'</td><td style="'+TD+'">'+esc(x.s.tel||"—")+'</td><td style="'+TD+'">'+esc(x.reason)+'</td><td style="'+TD+'">'+act+'</td></tr>'; }).join("")+'</tbody></table>';
+    return tete+apercu+tb;
+  }
+  function marquerRelance(sid,mois){
+    var arr=M("relances"), id=String(sid)+"|"+mois, i=arr.findIndex(function(r){ return r.id===id; }), d=new Date().toISOString().slice(0,10);
+    if(i>=0) arr[i].date=d; else arr.push({id:id,eleve:String(sid),mois:mois,date:d,canal:"WhatsApp"});
+    var x=DB.students.filter(function(y){ return String(y.id)===String(sid); })[0];
+    try{ audit("Relance WhatsApp ouverte : "+(x?nameOf(x):sid)+" - "+mois); }catch(e){}
+    save();
+  }
+  function editerIndicatif(){
+    if(!can("settings_edit")) return;
+    openModal("Indicatif du pays",'<form id="modForm"><div class="field"><label>Indicatif (chiffres seulement, sans + ni zéro)</label><input name="ind" inputmode="numeric" maxlength="4" value="'+escAttr(INDIC())+'"></div><p style="color:#64748b;font-size:12px;margin:8px 0 0">Exemple : 243 pour la RD Congo. Il sert à transformer 0977300463 en +243977300463.</p><div style="margin-top:14px;display:flex;gap:8px;justify-content:flex-end"><button type="button" class="btn light" id="modCancel">Annuler</button><button class="btn" type="submit">Enregistrer</button></div></form>');
+    document.getElementById("modCancel").onclick=closeModal;
+    document.getElementById("modForm").onsubmit=function(e){
+      e.preventDefault(); var v=(new FormData(e.target).get("ind")||"").toString().trim();
+      if(!/^[1-9]\d{0,3}$/.test(v)){ toast("⚠️ Indicatif invalide : 1 à 4 chiffres, sans zéro au début.",true); return; }
+      M("relances"); DB.settings.modules.reglages=DB.settings.modules.reglages||{}; DB.settings.modules.reglages.indicatif=v;
+      try{ audit("Indicatif téléphonique modifié : +"+v); }catch(x){}
+      closeModal(); save(); toast("✅ Indicatif enregistré");
+    };
+  }
+  function enBulletins(m){ return m.id==="modNotes" && Q.vueN==="bulletins"; }
+  function selBul(){
+    var cls=classesAvecMatieres(); if(!cls.length) return {cls:cls};
+    var cl=cls.indexOf(Q.bc)>=0?Q.bc:cls[0], C=calcClasse(cl), i=0;
+    C.els.forEach(function(x,k){ if(String(x.id)===String(Q.be)) i=k; });
+    return {cls:cls,cl:cl,C:C,i:i};
+  }
+  function bulletinHtml(C,i,cl){
+    var x=C.els[i], pers=PER(), nm={}; M("notes").forEach(function(r){ nm[r.matiere+"|"+r.periode]=r.notes||{}; });
+    var ecole=(DB.settings&&DB.settings.school)||"", an=(DB.settings&&DB.settings.year)||"";
+    var B="border:1px solid #94a3b8;padding:5px 7px;font-size:12px;vertical-align:top", H=B+";background:#f1f5f9;font-weight:700", inc=false;
+    var tabA='<table style="width:100%;border-collapse:collapse;margin-top:12px"><thead><tr><th style="'+H+';text-align:left">Matière</th>'+pers.map(function(q){ return '<th style="'+H+';text-align:center">'+esc(q.nom)+'</th>'; }).join("")+'</tr></thead><tbody>'+
+      C.mats.map(function(m){ return '<tr><td style="'+B+'">'+esc(m.matiere)+'</td>'+pers.map(function(q){
+        var mx=Number(maxVal(m,"max"+q.id))||0; if(!(mx>0)) return '<td style="'+B+';text-align:center;color:#94a3b8">—</td>';
+        var v=(nm[m.id+"|"+q.id]||{})[String(x.id)];
+        return '<td style="'+B+';text-align:center">'+((v!=null&&v!=="")?esc(fn(Number(v)))+' / '+mx:'<span style="color:#94a3b8">— / '+mx+'</span>')+'</td>'; }).join("")+'</tr>'; }).join("")+'</tbody></table>';
+    var tabB='<table style="width:100%;border-collapse:collapse;margin-top:14px"><thead><tr><th style="'+H+';text-align:left">Résultats</th><th style="'+H+'">Total</th><th style="'+H+'">Maximum</th><th style="'+H+'">Pourcentage</th><th style="'+H+'">Place</th></tr></thead><tbody>'+
+      C.cols.map(function(c){ var r=c.res[i], classes=c.res.filter(function(z){ return z.place; }).length, star=(r.nb&&r.nb<r.att);
+        if(star) inc=true;
+        return '<tr><td style="'+B+'"><b>'+esc(c.nom)+'</b><br><span style="font-size:10px;color:#64748b">'+esc(c.type)+'</span></td>'+
+          '<td style="'+B+';text-align:center">'+(r.nb?esc(fn(r.ob)):'—')+'</td><td style="'+B+';text-align:center">'+(c.max>0?esc(fn(c.max)):'—')+'</td>'+
+          '<td style="'+B+';text-align:center">'+(r.nb?esc(fp(r.pct))+(star?' *':''):'—')+'</td><td style="'+B+';text-align:center">'+(r.place?esc(fplace(r.place))+' sur '+classes:'—')+'</td></tr>'; }).join("")+'</tbody></table>';
+    var sig='<table style="width:100%;border-collapse:collapse;margin-top:26px"><tr><td style="width:50%;padding:0 12px 0 0;font-size:12px;vertical-align:top">La Direction<div style="border-bottom:1px solid #475569;height:46px"></div></td><td style="width:50%;padding:0 0 0 12px;font-size:12px;vertical-align:top">Le Parent / Tuteur<div style="border-bottom:1px solid #475569;height:46px"></div></td></tr></table>';
+    return '<div class="bul" style="font-family:Arial,sans-serif;color:#0f172a;background:#fff">'+
+      '<div style="text-align:center"><div style="font-size:18px;font-weight:700">'+esc(ecole)+'</div><div style="font-size:15px;font-weight:700;letter-spacing:1px;margin-top:2px">BULLETIN SCOLAIRE</div>'+(an?'<div style="font-size:12px;color:#475569">Année scolaire : '+esc(an)+'</div>':'')+'</div>'+
+      '<p style="margin:14px 0 0;font-size:13px">Élève : <b>'+esc(nomEleve(x))+'</b><br>Classe : <b>'+esc(labelClasse(cl))+'</b></p>'+tabA+tabB+
+      '<p style="margin:8px 0 0;font-size:11px;color:#64748b">'+(inc?'* Notes manquantes : elles comptent pour 0. ':'')+'Les élèves sans aucune note ne sont pas classés.</p>'+sig+'</div>';
+  }
+  function bulletinsHtml(){
+    var S=selBul(); if(!S.cls.length) return '<p style="padding:14px;color:#64748b">Définissez d’abord les matières de vos classes (vue « Matières »).</p>';
+    var sel='<div style="display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap"><select data-bc="1">'+S.cls.map(function(k){ return '<option value="'+escAttr(k)+'" '+(k===S.cl?"selected":"")+'>'+esc(labelClasse(k))+'</option>'; }).join("")+'</select>'+
+      '<select data-be="1">'+S.C.els.map(function(x,k){ return '<option value="'+escAttr(String(x.id))+'" '+(k===S.i?"selected":"")+'>'+esc(nomEleve(x))+'</option>'; }).join("")+'</select>'+
+      '<button class="btn light" data-act="printbulclasse">🖨️ Imprimer toute la classe</button></div>';
+    if(!S.C.els.length) return sel+'<p style="padding:14px;color:#64748b">Aucun élève dans cette classe.</p>';
+    return sel+'<div style="border:1px solid #e2e8f0;border-radius:10px;padding:14px;overflow-x:auto;background:#fff;min-width:0">'+bulletinHtml(S.C,S.i,S.cl)+'</div>';
+  }
+  function imprimerBulletins(tous){
+    var S=selBul(); if(!S.cls.length||!S.C.els.length){ toast("Aucun bulletin à imprimer.",true); return; }
+    var items=tous?S.C.els.map(function(x,k){ return bulletinHtml(S.C,k,S.cl); }):[bulletinHtml(S.C,S.i,S.cl)];
+    var vieux=document.getElementById("modPrintFrame"); if(vieux) vieux.remove();
+    var f=document.createElement("iframe"); f.id="modPrintFrame"; f.style.cssText="position:fixed;right:0;bottom:0;width:0;height:0;border:0"; document.body.appendChild(f);
+    var d=f.contentWindow.document; d.open();
+    d.write('<!doctype html><meta charset="utf-8"><title>Bulletins</title><style>@page{margin:12mm}body{margin:0;font-family:Arial,sans-serif;color:#000}.bul{page-break-after:always}.bul:last-child{page-break-after:auto}</style>'+items.join(""));
+    d.close();
+    setTimeout(function(){ try{ f.contentWindow.focus(); f.contentWindow.print(); }catch(e){ toast("Impression impossible",true); } setTimeout(function(){ if(f.parentNode) f.remove(); },60000); },300);
   }
   function enResultats(m){ return m.id==="modNotes" && Q.vueN==="resultats"; }
   function fn(x){ return String(Math.round(x*100)/100).replace(".",","); }
@@ -4544,15 +4654,18 @@ window.BALEDI_BOOTSTRAP_PROMISE = (async function bootstrap(){
   }
   function body(m){
     var el=document.getElementById(m.id+"Body"); if(!el) return;
+    if(enRelances(m)){ el.innerHTML=relancesHtml(false); return; }
     if(enSemaine(m)){ el.innerHTML=semaineHtml(); return; }
     if(parEleve(m)){ el.innerHTML=parEleveHtml(); return; }
     if(enSaisie(m)){ el.innerHTML=saisieHtml(); return; }
     if(enResultats(m)){ el.innerHTML=resultatsHtml(); return; }
+    if(enBulletins(m)){ el.innerHTML=bulletinsHtml(); return; }
     var mm=cible(m), rows=lignes(mm);
     el.innerHTML=rows.length?tableHtml(mm,rows,can(mm.edit)):'<p style="padding:14px;color:#64748b">Aucun enregistrement.</p>';
   }
   function imprimer(m){
-    var contenu=enSemaine(m)?semaineHtml():(parEleve(m)?parEleveHtml():(enSaisie(m)?saisiePrintHtml():(enResultats(m)?resultatsHtml(true):tableHtml(cible(m),lignes(cible(m)),false))));
+    if(enBulletins(m)){ imprimerBulletins(false); return; }
+    var contenu=enRelances(m)?relancesHtml(true):enSemaine(m)?semaineHtml():(parEleve(m)?parEleveHtml():(enSaisie(m)?saisiePrintHtml():(enResultats(m)?resultatsHtml(true):tableHtml(cible(m),lignes(cible(m)),false))));
     var ecole=(DB.settings&&DB.settings.school)||"BALEDI", sous=enSemaine(m)&&classeActive()?" — "+labelClasse(classeActive()):(parEleve(m)?" — par élève":(cible(m)!==m?" — catalogue":(enSaisie(m)?" — "+titreSaisie():(enResultats(m)?" — résultats":""))));
     var vieux=document.getElementById("modPrintFrame"); if(vieux) vieux.remove();
     var f=document.createElement("iframe"); f.id="modPrintFrame"; f.style.cssText="position:fixed;right:0;bottom:0;width:0;height:0;border:0"; document.body.appendChild(f);
@@ -4569,16 +4682,22 @@ window.BALEDI_BOOTSTRAP_PROMISE = (async function bootstrap(){
       h+='</div>';
     }
     if(m.id==="modBibliotheque") h+='<div style="display:flex;gap:8px;margin-bottom:10px"><select data-vueb="1"><option value="prets"'+(Q.vueB==="catalogue"?"":" selected")+'>Prêts</option><option value="catalogue"'+(Q.vueB==="catalogue"?" selected":"")+'>Catalogue des livres</option></select></div>';
+    if(m.id==="modRelances"){ var rc=relCfg();
+      var optM=MONTHS.map(function(x){ return '<option '+(x===rc.mois?"selected":"")+'>'+esc(x)+'</option>'; }).join("");
+      var optS='<option value="">Toutes sections</option>'+SECTIONS.map(function(x){ return '<option '+(x===rc.section?"selected":"")+'>'+esc(x)+'</option>'; }).join("");
+      var optT=[["month","Non à jour ce mois"],["multi","2 mois ou plus de retard"],["never","Jamais payé"]].map(function(x){ return '<option value="'+x[0]+'" '+(x[0]===rc.type?"selected":"")+'>'+x[1]+'</option>'; }).join("");
+      var optMod=MESSAGE_TEMPLATES.map(function(x){ return '<option value="'+escAttr(x.id)+'" '+(x.id===rc.modele?"selected":"")+'>'+esc(x.name)+'</option>'; }).join("");
+      h+='<div style="display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap"><select data-rel="mois">'+optM+'</select><select data-rel="section">'+optS+'</select><select data-rel="type">'+optT+'</select><select data-rel="modele">'+optMod+'</select></div>'; }
     if(m.id==="modDiscipline") h+='<div style="display:flex;gap:8px;margin-bottom:10px"><select data-vued="1"><option value="liste"'+(Q.vueD==="eleve"?"":" selected")+'>Vue liste</option><option value="eleve"'+(Q.vueD==="eleve"?" selected":"")+'>Par élève</option></select></div>';
-    if(m.id==="modNotes") h+='<div style="display:flex;gap:8px;margin-bottom:10px"><select data-vuen="1"><option value="matieres"'+(Q.vueN==="saisie"?"":" selected")+'>Matières</option><option value="saisie"'+(Q.vueN==="saisie"?" selected":"")+'>Saisie des notes</option><option value="resultats"'+(Q.vueN==="resultats"?" selected":"")+'>Résultats</option></select></div>';
+    if(m.id==="modNotes") h+='<div style="display:flex;gap:8px;margin-bottom:10px"><select data-vuen="1"><option value="matieres"'+(Q.vueN==="saisie"?"":" selected")+'>Matières</option><option value="saisie"'+(Q.vueN==="saisie"?" selected":"")+'>Saisie des notes</option><option value="resultats"'+(Q.vueN==="resultats"?" selected":"")+'>Résultats</option><option value="bulletins"'+(Q.vueN==="bulletins"?" selected":"")+'>Bulletins</option></select></div>';
     if(m.id==="modNotes"&&Q.vueN==="resultats") h+=resSelects();
-    if(!enSemaine(m)&&!enSaisie(m)&&!enResultats(m)) h+='<input data-q="1" placeholder="Rechercher…" value="'+escAttr(Q[m.id]||"")+'" style="width:100%;margin-bottom:10px">';
+    if(!enSemaine(m)&&!enSaisie(m)&&!enResultats(m)&&!enBulletins(m)&&!enRelances(m)) h+='<input data-q="1" placeholder="Rechercher…" value="'+escAttr(Q[m.id]||"")+'" style="width:100%;margin-bottom:10px">';
     return h;
   }
   function rendre(m){
     var sec=document.getElementById(m.id); if(!sec) return;
     if(!can(m.view)){ sec.innerHTML='<div class="panel" style="padding:18px">🔒 Accès non autorisé.</div>'; return; }
-    sec.innerHTML='<div class="page-head"><div><h1>'+m.icon+' '+esc(m.title)+'</h1><p>'+esc(m.desc)+'</p></div><div class="actions"><button class="btn light" data-act="back">← Classes</button> <button class="btn light" data-act="print">🖨️ Imprimer</button> '+(can(m.edit)&&m.listes?'<button class="btn light" data-act="listes">⚙️ Listes</button> ':'')+(can(m.edit)&&m.periodes?'<button class="btn light" data-act="periodes">⚙️ Périodes</button> ':'')+(can(m.edit)&&!enSaisie(m)?'<button class="btn" data-act="add">＋ Ajouter</button>':'')+'</div></div>'+
+    sec.innerHTML='<div class="page-head"><div><h1>'+m.icon+' '+esc(m.title)+'</h1><p>'+esc(m.desc)+'</p></div><div class="actions"><button class="btn light" data-act="back">← Classes</button> <button class="btn light" data-act="print">🖨️ Imprimer</button> '+(can(m.edit)&&m.listes?'<button class="btn light" data-act="listes">⚙️ Listes</button> ':'')+(can(m.edit)&&m.periodes?'<button class="btn light" data-act="periodes">⚙️ Périodes</button> ':'')+(can(m.edit)&&!enSaisie(m)&&!enBulletins(m)&&!enRelances(m)?'<button class="btn" data-act="add">＋ Ajouter</button>':'')+'</div></div>'+
       '<div class="panel">'+barre(m)+'<div id="'+m.id+'Body" style="overflow-x:auto"></div></div>';
     body(m);
   }
@@ -4684,11 +4803,14 @@ window.BALEDI_BOOTSTRAP_PROMISE = (async function bootstrap(){
         if(a==="back"){ showPage("classes"); return; }
         if(a==="print"){ imprimer(m); return; }
         if(a==="savenotes"){ enregistrerNotes(m); return; }
+        if(a==="printbulclasse"){ imprimerBulletins(true); return; }
+        if(a==="indicatif"){ editerIndicatif(); return; }
         if(a==="listes"){ editerListes(m); return; }
         if(a==="periodes"){ editerPeriodes(m); return; }
         var mm=cible(m); if(a==="add") formulaire(mm); else if(a==="edit") formulaire(mm,id);
         else if(a==="del"){ if(!requirePerm(mm.edit)) return; var arr=M(mm.key), i=arr.findIndex(function(x){return x.id===id}); if(i<0) return; if(mm.garde){ var gg=mm.garde(arr[i]); if(gg){ toast("⚠️ "+gg,true); return; } } var lib=mm.lib(arr[i]); if(!confirm("Supprimer « "+lib.trim()+" » ?")) return; arr.splice(i,1); try{ audit("Suppression "+mm.title+" : "+lib); }catch(x){} save(); toast("🗑️ Supprimé"); } });
-      s.addEventListener("change",function(e){ var t=e.target; if(t.getAttribute("data-vue")){ Q.vue=t.value; rendre(m); } else if(t.getAttribute("data-cl")){ Q.cl=t.value; body(m); } else if(t.getAttribute("data-vued")){ Q.vueD=t.value; rendre(m); } else if(t.getAttribute("data-vueb")){ Q.vueB=t.value; rendre(m); } else if(t.getAttribute("data-vuen")){ Q.vueN=t.value; Q.dirtyN=false; rendre(m); } else if(t.getAttribute("data-sn")){ changerSaisie(m,t); } else if(t.getAttribute("data-rc")){ Q.rc=t.value; Q.rcol=""; rendre(m); } else if(t.getAttribute("data-rcol")){ Q.rcol=t.value; rendre(m); } });
+      s.addEventListener("change",function(e){ var t=e.target; if(t.getAttribute("data-vue")){ Q.vue=t.value; rendre(m); } else if(t.getAttribute("data-cl")){ Q.cl=t.value; body(m); } else if(t.getAttribute("data-vued")){ Q.vueD=t.value; rendre(m); } else if(t.getAttribute("data-vueb")){ Q.vueB=t.value; rendre(m); } else if(t.getAttribute("data-vuen")){ Q.vueN=t.value; Q.dirtyN=false; rendre(m); } else if(t.getAttribute("data-sn")){ changerSaisie(m,t); } else if(t.getAttribute("data-rc")){ Q.rc=t.value; Q.rcol=""; rendre(m); } else if(t.getAttribute("data-rcol")){ Q.rcol=t.value; rendre(m); } else if(t.getAttribute("data-bc")){ Q.bc=t.value; Q.be=""; rendre(m); } else if(t.getAttribute("data-be")){ Q.be=t.value; rendre(m); } else if(t.getAttribute("data-rel")){ Q["rel_"+t.getAttribute("data-rel")]=t.value; rendre(m); } });
+      s.addEventListener("click",function(e){ var w=e.target.closest("[data-wa]"); if(!w) return; var sid=w.getAttribute("data-wa"), mo=w.getAttribute("data-mois"); setTimeout(function(){ marquerRelance(sid,mo); },80); });
       s.addEventListener("input",function(e){ if(e.target.getAttribute("data-q")){ Q[m.id]=e.target.value; body(m); } else if(e.target.getAttribute("data-note")!==null){ Q.dirtyN=true; } });
       sec0.parentNode.appendChild(s);
     });
