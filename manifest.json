@@ -8,12 +8,32 @@
   "scope": "./BALEDI_GESTION_SCOLAIRE-7.html",
   "display": "standalone",
   "orientation": "any",
-  "theme_color": "#0891b2",
-  "background_color": "#f5f7fb",
+  "theme_color": "#2855DE",
+  "background_color": "#EAF2FC",
   "icons": [
-    { "src": "icons/baledi-ecole-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
-    { "src": "icons/baledi-ecole-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
-    { "src": "icons/baledi-ecole-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
-    { "src": "icons/baledi-ecole-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+    {
+      "src": "icons/baledi-ecole-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/baledi-ecole-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/baledi-ecole-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "icons/baledi-ecole-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
   ]
 }
